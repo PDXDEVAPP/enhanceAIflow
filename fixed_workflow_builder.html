@@ -1,0 +1,1077 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Workflow Builder - Fixed Version</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @keyframes pulse-border {
+            0%, 100% { border-color: #3b82f6; }
+            50% { border-color: #60a5fa; }
+        }
+        @keyframes flowing-line {
+            0% { stroke-dashoffset: 20; }
+            100% { stroke-dashoffset: 0; }
+        }
+        .executing {
+            animation: pulse-border 1s ease-in-out infinite;
+        }
+        .flowing-connection {
+            stroke-dasharray: 5,5;
+            animation: flowing-line 1s linear infinite;
+        }
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+        }
+        .toast {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 1000;
+            animation: slideIn 0.3s ease-out;
+        }
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <div id="app"></div>
+
+    <script type="module">
+        // Enhanced React-like framework in vanilla JS
+        const Framework = (() => {
+            let currentComponent = null;
+            let stateIndex = 0;
+            let renderFunction = null;
+
+            function useState(initialValue) {
+                const component = currentComponent;
+                const index = stateIndex++;
+                
+                if (!component.state[index]) {
+                    component.state[index] = initialValue;
+                }
+
+                const setState = (newValue) => {
+                    component.state[index] = typeof newValue === 'function' 
+                        ? newValue(component.state[index]) 
+                        : newValue;
+                    if (renderFunction) renderFunction();
+                };
+
+                return [component.state[index], setState];
+            }
+
+            function useEffect(callback, deps) {
+                const component = currentComponent;
+                const index = stateIndex++;
+                
+                const oldDeps = component.effects[index]?.deps;
+                const hasChanged = !oldDeps || !deps || deps.some((dep, i) => dep !== oldDeps[i]);
+                
+                if (hasChanged) {
+                    component.effects[index] = { callback, deps };
+                    setTimeout(() => callback(), 0);
+                }
+            }
+
+            function useRef(initialValue) {
+                const component = currentComponent;
+                const index = stateIndex++;
+                
+                if (!component.refs[index]) {
+                    component.refs[index] = { current: initialValue };
+                }
+                
+                return component.refs[index];
+            }
+
+            function createElement(tag, props, ...children) {
+                return { tag, props: props || {}, children: children.flat().filter(c => c != null) };
+            }
+
+            let appComponent = { state: [], effects: [], refs: [] };
+
+            function render() {
+                stateIndex = 0;
+                currentComponent = appComponent;
+                const vdom = App();
+                const dom = createDOM(vdom);
+                const root = document.getElementById('app');
+                root.innerHTML = '';
+                root.appendChild(dom);
+            }
+
+            function createDOM(vdom) {
+                if (typeof vdom === 'string' || typeof vdom === 'number') {
+                    return document.createTextNode(String(vdom));
+                }
+
+                if (!vdom || !vdom.tag) {
+                    return document.createTextNode('');
+                }
+
+                const el = document.createElement(vdom.tag);
+                
+                Object.entries(vdom.props || {}).forEach(([key, value]) => {
+                    if (key.startsWith('on') && typeof value === 'function') {
+                        const event = key.substring(2).toLowerCase();
+                        el.addEventListener(event, value);
+                    } else if (key === 'className') {
+                        el.className = value;
+                    } else if (key === 'style' && typeof value === 'object') {
+                        Object.assign(el.style, value);
+                    } else if (key !== 'children' && value != null) {
+                        el.setAttribute(key, value);
+                    }
+                });
+
+                (vdom.children || []).forEach(child => {
+                    if (child != null) el.appendChild(createDOM(child));
+                });
+
+                return el;
+            }
+
+            renderFunction = render;
+
+            return { useState, useEffect, useRef, createElement, render };
+        })();
+
+        const { useState, useEffect, useRef, createElement: h, render } = Framework;
+
+        // Node Types Configuration
+        const nodeTypes = {
+            trigger: {
+                label: 'Triggers',
+                color: 'bg-blue-500',
+                nodes: [
+                    { type: 'schedule', label: 'Schedule', icon: '⏰' },
+                    { type: 'webhook', label: 'Webhook', icon: '🔗' },
+                    { type: 'manual', label: 'Manual', icon: '▶️' }
+                ]
+            },
+            input: {
+                label: 'Inputs',
+                color: 'bg-green-500',
+                nodes: [
+                    { type: 'document', label: 'Document', icon: '📄' },
+                    { type: 'camera', label: 'Camera', icon: '📹' },
+                    { type: 'database', label: 'Database', icon: '🗄️' }
+                ]
+            },
+            ai: {
+                label: 'AI Models',
+                color: 'bg-purple-500',
+                nodes: [
+                    { type: 'llm', label: 'LLM Call', icon: '🤖' },
+                    { type: 'vision', label: 'Vision', icon: '👁️' },
+                    { type: 'rag', label: 'RAG Query', icon: '🔍' }
+                ]
+            },
+            action: {
+                label: 'Actions',
+                color: 'bg-orange-500',
+                nodes: [
+                    { type: 'email', label: 'Email', icon: '📧' },
+                    { type: 'api_call', label: 'API Call', icon: '🌐' },
+                    { type: 'save', label: 'Save Data', icon: '💾' }
+                ]
+            },
+            control: {
+                label: 'Control',
+                color: 'bg-yellow-500',
+                nodes: [
+                    { type: 'condition', label: 'Condition', icon: '🔀' },
+                    { type: 'agent_router', label: 'AI Router', icon: '⚡' },
+                    { type: 'loop', label: 'Loop', icon: '🔄' }
+                ]
+            }
+        };
+
+        // History Manager for Undo/Redo
+        class HistoryManager {
+            constructor(maxSize = 50) {
+                this.history = [];
+                this.currentIndex = -1;
+                this.maxSize = maxSize;
+            }
+
+            add(state) {
+                if (this.currentIndex < this.history.length - 1) {
+                    this.history = this.history.slice(0, this.currentIndex + 1);
+                }
+                
+                this.history.push(JSON.stringify(state));
+                
+                if (this.history.length > this.maxSize) {
+                    this.history.shift();
+                } else {
+                    this.currentIndex++;
+                }
+            }
+
+            undo() {
+                if (this.currentIndex > 0) {
+                    this.currentIndex--;
+                    return JSON.parse(this.history[this.currentIndex]);
+                }
+                return null;
+            }
+
+            redo() {
+                if (this.currentIndex < this.history.length - 1) {
+                    this.currentIndex++;
+                    return JSON.parse(this.history[this.currentIndex]);
+                }
+                return null;
+            }
+
+            canUndo() {
+                return this.currentIndex > 0;
+            }
+
+            canRedo() {
+                return this.currentIndex < this.history.length - 1;
+            }
+        }
+
+        // Main App Component
+        function App() {
+            const [nodes, setNodes] = useState([]);
+            const [connections, setConnections] = useState([]);
+            const [selectedNodeId, setSelectedNodeId] = useState(null);
+            const [connectingFrom, setConnectingFrom] = useState(null);
+            const [workflowName, setWorkflowName] = useState('Untitled Workflow');
+            const [isExecuting, setIsExecuting] = useState(false);
+            const [executionLog, setExecutionLog] = useState([]);
+            const [executingNodeId, setExecutingNodeId] = useState(null);
+            const [wsConnected, setWsConnected] = useState(false);
+            const [totalCost, setTotalCost] = useState(0);
+            const [toasts, setToasts] = useState([]);
+            
+            const history = useRef(new HistoryManager());
+
+            useEffect(() => {
+                setTimeout(() => {
+                    setWsConnected(false);
+                    setExecutionLog(['ℹ️ Demo mode - backend not connected']);
+                }, 100);
+            }, []);
+
+            function showToast(message, type = 'info') {
+                const id = Date.now();
+                setToasts(prev => [...prev, { id, message, type }]);
+                setTimeout(() => {
+                    setToasts(prev => prev.filter(toast => toast.id !== id));
+                }, 3000);
+            }
+
+            function addToHistory() {
+                const state = {
+                    nodes,
+                    connections,
+                    workflowName,
+                    selectedNodeId
+                };
+                history.current.add(state);
+            }
+
+            function undo() {
+                const prevState = history.current.undo();
+                if (prevState) {
+                    setNodes(prevState.nodes);
+                    setConnections(prevState.connections);
+                    setWorkflowName(prevState.workflowName);
+                    setSelectedNodeId(prevState.selectedNodeId);
+                    showToast('Undone', 'info');
+                }
+            }
+
+            function redo() {
+                const nextState = history.current.redo();
+                if (nextState) {
+                    setNodes(nextState.nodes);
+                    setConnections(nextState.connections);
+                    setWorkflowName(nextState.workflowName);
+                    setSelectedNodeId(nextState.selectedNodeId);
+                    showToast('Redone', 'info');
+                }
+            }
+
+            function loadExampleWorkflow(type) {
+                addToHistory();
+                
+                if (type === 'rag-ingest') {
+                    setWorkflowName('RAG Document Ingestion');
+                    setNodes([
+                        {
+                            id: 'document_1730000001',
+                            type: 'document',
+                            label: 'Document',
+                            icon: '📄',
+                            color: 'bg-green-500',
+                            position: { x: 100, y: 150 },
+                            provider: 'auto',
+                            userPrompt: '',
+                            to: '',
+                            subject: ''
+                        },
+                        {
+                            id: 'llm_1730000002',
+                            type: 'llm',
+                            label: 'LLM Call',
+                            icon: '🤖',
+                            color: 'bg-purple-500',
+                            position: { x: 400, y: 150 },
+                            provider: 'openai',
+                            userPrompt: 'Extract key topics, entities, and main concepts from this document.',
+                            to: '',
+                            subject: ''
+                        },
+                        {
+                            id: 'database_1730000003',
+                            type: 'database',
+                            label: 'Database',
+                            icon: '🗄️',
+                            color: 'bg-green-500',
+                            position: { x: 700, y: 150 },
+                            provider: 'auto',
+                            userPrompt: '',
+                            to: '',
+                            subject: ''
+                        }
+                    ]);
+                    setConnections([
+                        { from: 'document_1730000001', to: 'llm_1730000002' },
+                        { from: 'llm_1730000002', to: 'database_1730000003' }
+                    ]);
+                    setExecutionLog(['📥 Loaded RAG Ingestion workflow example']);
+                } else if (type === 'rag-chat') {
+                    setWorkflowName('RAG-Powered Chat');
+                    setNodes([
+                        {
+                            id: 'manual_1730000011',
+                            type: 'manual',
+                            label: 'Manual',
+                            icon: '▶️',
+                            color: 'bg-blue-500',
+                            position: { x: 100, y: 100 },
+                            provider: 'auto',
+                            userPrompt: 'User asks: What are the main features?',
+                            to: '',
+                            subject: ''
+                        },
+                        {
+                            id: 'rag_1730000012',
+                            type: 'rag',
+                            label: 'RAG Query',
+                            icon: '🔍',
+                            color: 'bg-purple-500',
+                            position: { x: 400, y: 100 },
+                            provider: 'auto',
+                            userPrompt: '',
+                            to: '',
+                            subject: ''
+                        },
+                        {
+                            id: 'llm_1730000013',
+                            type: 'llm',
+                            label: 'LLM Call',
+                            icon: '🤖',
+                            color: 'bg-purple-500',
+                            position: { x: 700, y: 100 },
+                            provider: 'anthropic',
+                            userPrompt: 'Answer the user question using retrieved context.',
+                            to: '',
+                            subject: ''
+                        }
+                    ]);
+                    setConnections([
+                        { from: 'manual_1730000011', to: 'rag_1730000012' },
+                        { from: 'rag_1730000012', to: 'llm_1730000013' }
+                    ]);
+                    setExecutionLog(['💬 Loaded RAG Chat workflow example']);
+                }
+            }
+
+            function addNode(type, category) {
+                addToHistory();
+                
+                const config = nodeTypes[category].nodes.find(n => n.type === type);
+                const newNode = {
+                    id: `${type}_${Date.now()}`,
+                    type,
+                    label: config.label,
+                    icon: config.icon,
+                    color: nodeTypes[category].color,
+                    position: { 
+                        x: 150 + Math.random() * 200, 
+                        y: 150 + Math.random() * 200 
+                    },
+                    provider: 'auto',
+                    userPrompt: '',
+                    to: '',
+                    subject: ''
+                };
+                setNodes([...nodes, newNode]);
+                showToast(`Added ${config.label} node`, 'success');
+            }
+
+            function deleteNode(id) {
+                addToHistory();
+                setNodes(nodes.filter(n => n.id !== id));
+                setConnections(connections.filter(c => c.from !== id && c.to !== id));
+                if (selectedNodeId === id) {
+                    setSelectedNodeId(null);
+                }
+                showToast('Node deleted', 'info');
+            }
+
+            function startConnection(nodeId) {
+                if (connectingFrom === null) {
+                    setConnectingFrom(nodeId);
+                } else if (connectingFrom !== nodeId) {
+                    const newConnection = { from: connectingFrom, to: nodeId };
+                    const exists = connections.some(c => c.from === newConnection.from && c.to === newConnection.to);
+                    if (!exists) {
+                        addToHistory();
+                        setConnections([...connections, newConnection]);
+                        showToast('Nodes connected', 'success');
+                    }
+                    setConnectingFrom(null);
+                }
+            }
+
+            function executeWorkflow() {
+                if (nodes.length === 0) return;
+                
+                setIsExecuting(true);
+                setExecutionLog(['🚀 Starting workflow execution...']);
+                
+                // Get execution order
+                const executionOrder = getExecutionOrder();
+                let delay = 0;
+                
+                executionOrder.forEach((node, index) => {
+                    setTimeout(() => {
+                        setExecutingNodeId(node.id);
+                        setExecutionLog(log => [...log, `⚡ Executing ${node.label}...`]);
+                        
+                        setTimeout(() => {
+                            const output = generateNodeOutput(node);
+                            const chainOfThought = generateChainOfThought(node);
+                            
+                            setNodes(prevNodes => prevNodes.map(n => 
+                                n.id === node.id 
+                                    ? { ...n, output, chainOfThought }
+                                    : n
+                            ));
+                            
+                            const cost = calculateNodeCost(node);
+                            setTotalCost(prev => prev + cost);
+                            setExecutionLog(log => [...log, `✅ Completed ${node.label} ($${cost.toFixed(4)})`]);
+                            
+                            if (index === executionOrder.length - 1) {
+                                setTimeout(() => {
+                                    setExecutingNodeId(null);
+                                    setIsExecuting(false);
+                                    setExecutionLog(log => [...log, '🎉 Workflow complete!']);
+                                }, 500);
+                            }
+                        }, 1500);
+                    }, delay);
+                    delay += 2000;
+                });
+            }
+
+            function getExecutionOrder() {
+                const inDegree = new Map();
+                const adjList = new Map();
+                
+                nodes.forEach(node => {
+                    inDegree.set(node.id, 0);
+                    adjList.set(node.id, []);
+                });
+                
+                connections.forEach(conn => {
+                    inDegree.set(conn.to, (inDegree.get(conn.to) || 0) + 1);
+                    adjList.get(conn.from).push(conn.to);
+                });
+                
+                const queue = [];
+                const result = [];
+                
+                nodes.forEach(node => {
+                    if (inDegree.get(node.id) === 0) {
+                        queue.push(node);
+                    }
+                });
+                
+                while (queue.length > 0) {
+                    const current = queue.shift();
+                    result.push(current);
+                    
+                    adjList.get(current.id).forEach(neighbor => {
+                        inDegree.set(neighbor, inDegree.get(neighbor) - 1);
+                        if (inDegree.get(neighbor) === 0) {
+                            queue.push(nodes.find(n => n.id === neighbor));
+                        }
+                    });
+                }
+                
+                return result.length > 0 ? result : nodes;
+            }
+
+            function generateNodeOutput(node) {
+                const outputs = {
+                    manual: 'User input: Sample query about features',
+                    document: 'Document processed: 15 pages, entities extracted',
+                    camera: 'Image captured: 1920x1080, objects detected',
+                    database: 'Query result: 3 documents retrieved',
+                    llm: 'AI Response: Generated detailed response...',
+                    vision: 'Analysis: 5 objects detected, confidence 94%',
+                    rag: 'Context: Retrieved 3 relevant chunks',
+                    email: 'Email sent successfully',
+                    api_call: 'API Response: 200 OK, data retrieved',
+                    save: 'Data saved: JSON written to storage',
+                    condition: 'Check result: TRUE - threshold met',
+                    agent_router: 'Routing: Selected optimal model',
+                    loop: 'Processing batch of items',
+                    schedule: 'Trigger activated',
+                    webhook: 'Payload received successfully'
+                };
+                
+                return outputs[node.type] || `Output from ${node.label}`;
+            }
+
+            function generateChainOfThought(node) {
+                const thoughts = {
+                    llm: [
+                        'Analyzing input for intent and entities',
+                        'Selecting optimal prompting strategy',
+                        'Generating contextual response',
+                        'Evaluating response quality'
+                    ],
+                    rag: [
+                        'Parsing query for semantic intent',
+                        'Generating embeddings',
+                        'Searching vector database',
+                        'Ranking results by relevance'
+                    ],
+                    vision: [
+                        'Preprocessing image',
+                        'Running detection model',
+                        'Applying confidence thresholds',
+                        'Extracting text and objects'
+                    ],
+                    condition: [
+                        'Evaluating input criteria',
+                        'Checking thresholds',
+                        'Applying logical operators',
+                        'Determining outcome'
+                    ]
+                };
+                
+                return thoughts[node.type] || [
+                    `Processing ${node.type} input`,
+                    'Applying transformation',
+                    'Generating output',
+                    'Passing to next node'
+                ];
+            }
+
+            function calculateNodeCost(node) {
+                const costs = {
+                    llm: 0.002,
+                    vision: 0.003,
+                    rag: 0.001,
+                    document: 0.0005,
+                    api_call: 0.001,
+                    email: 0.0001,
+                    database: 0.0002
+                };
+                
+                return costs[node.type] || 0;
+            }
+
+            function saveWorkflow() {
+                const data = JSON.stringify({ 
+                    name: workflowName, 
+                    nodes, 
+                    connections,
+                    metadata: {
+                        version: '2.0',
+                        created: Date.now()
+                    }
+                }, null, 2);
+                
+                const blob = new Blob([data], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${workflowName.replace(/\s+/g, '_')}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+                showToast('Workflow saved', 'success');
+            }
+
+            const selectedNode = nodes.find(n => n.id === selectedNodeId);
+
+            return h('div', { className: 'h-screen flex flex-col bg-gradient-to-br from-gray-50 to-gray-100' },
+                // Header
+                h('div', { className: 'bg-white border-b shadow-sm p-4 flex items-center justify-between' },
+                    h('div', { className: 'flex items-center gap-3' },
+                        h('div', { className: 'bg-gradient-to-r from-purple-600 to-blue-600 p-2 rounded-lg' },
+                            h('span', { className: 'text-white text-2xl' }, '⚡')
+                        ),
+                        h('div', null,
+                            h('h1', { className: 'text-xl font-bold' }, 'AI Workflow Builder'),
+                            h('p', { className: 'text-xs text-gray-500' }, 'Visual Workflow Designer')
+                        )
+                    ),
+                    h('div', { className: 'flex items-center gap-2' },
+                        // Example workflow buttons
+                        h('div', { className: 'flex items-center gap-2 mr-2' },
+                            h('button', {
+                                onClick: () => loadExampleWorkflow('rag-ingest'),
+                                className: 'px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-medium border border-blue-200'
+                            }, '📥 RAG Ingest'),
+                            h('button', {
+                                onClick: () => loadExampleWorkflow('rag-chat'),
+                                className: 'px-3 py-2 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-lg text-xs font-medium border border-purple-200'
+                            }, '💬 RAG Chat')
+                        ),
+                        
+                        // Undo/Redo buttons
+                        h('div', { className: 'flex items-center gap-1 mr-2' },
+                            h('button', {
+                                onClick: undo,
+                                disabled: !history.current.canUndo(),
+                                className: `px-2 py-2 rounded ${history.current.canUndo() ? 'hover:bg-gray-100' : 'opacity-50 cursor-not-allowed'}`
+                            }, '↶'),
+                            h('button', {
+                                onClick: redo,
+                                disabled: !history.current.canRedo(),
+                                className: `px-2 py-2 rounded ${history.current.canRedo() ? 'hover:bg-gray-100' : 'opacity-50 cursor-not-allowed'}`
+                            }, '↷')
+                        ),
+                        
+                        h('input', {
+                            type: 'text',
+                            value: workflowName,
+                            className: 'px-3 py-2 border rounded-lg text-sm min-w-48',
+                            onInput: (e) => setWorkflowName(e.target.value)
+                        }),
+                        h('button', {
+                            onClick: saveWorkflow,
+                            className: 'px-4 py-2 bg-gray-100 hover:bg-gray-200 rounded-lg text-sm font-medium'
+                        }, '💾 Save'),
+                        h('div', {
+                            className: `px-2 py-1 rounded text-xs ${wsConnected ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}`
+                        }, wsConnected ? '🟢 Connected' : '🟡 Demo Mode'),
+                        h('button', {
+                            onClick: executeWorkflow,
+                            disabled: isExecuting || nodes.length === 0,
+                            className: `px-6 py-2 rounded-lg font-medium ${
+                                isExecuting || nodes.length === 0
+                                    ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                                    : 'bg-gradient-to-r from-green-500 to-green-600 text-white hover:shadow-lg'
+                            }`
+                        }, isExecuting ? '⏸️ Running...' : '▶️ Execute')
+                    )
+                ),
+
+                // Stats Bar
+                h('div', { className: 'px-4 py-2 bg-gray-50 border-b flex items-center gap-6 text-xs' },
+                    h('div', null, `📊 Nodes: ${nodes.length}`),
+                    h('div', null, `🔗 Connections: ${connections.length}`),
+                    h('div', null, `💰 Cost: $${totalCost.toFixed(4)}`),
+                    h('div', null, `🔍 Zoom: 100%`)
+                ),
+
+                // Main Content
+                h('div', { className: 'flex flex-1 overflow-hidden' },
+                    // Sidebar
+                    h('div', { className: 'w-64 bg-white border-r overflow-y-auto p-4' },
+                        h('h2', { className: 'font-semibold mb-4' }, 'Node Palette'),
+                        ...Object.entries(nodeTypes).map(([category, config]) =>
+                            h('div', { key: category, className: 'mb-4' },
+                                h('h3', { className: 'text-sm font-medium text-gray-700 mb-2' }, config.label),
+                                ...config.nodes.map(node =>
+                                    h('button', {
+                                        key: node.type,
+                                        onClick: () => addNode(node.type, category),
+                                        className: 'w-full flex items-center gap-2 px-3 py-2 text-sm rounded hover:bg-gray-100 mb-1 text-left'
+                                    },
+                                        h('span', null, node.icon),
+                                        h('span', null, node.label),
+                                        h('span', { className: 'ml-auto text-xl' }, '+')
+                                    )
+                                )
+                            )
+                        )
+                    ),
+
+                    // Canvas
+                    h('div', { 
+                        className: 'flex-1 relative overflow-hidden bg-gray-50',
+                        onClick: (e) => {
+                            if (e.target.className.includes('flex-1')) {
+                                setSelectedNodeId(null);
+                                setConnectingFrom(null);
+                            }
+                        }
+                    },
+                        // SVG for connections - FIXED: No transform wrapper
+                        h('svg', { 
+                            className: 'absolute inset-0 w-full h-full pointer-events-none z-0'
+                        },
+                            h('defs', null,
+                                h('pattern', { id: 'grid', width: '30', height: '30', patternUnits: 'userSpaceOnUse' },
+                                    h('circle', { cx: '1', cy: '1', r: '1', fill: '#e5e7eb' })
+                                ),
+                                h('marker', { id: 'arrow', markerWidth: '10', markerHeight: '10', refX: '9', refY: '3', orient: 'auto', markerUnits: 'strokeWidth' },
+                                    h('polygon', { points: '0 0, 10 3, 0 6', fill: '#3b82f6' })
+                                ),
+                                h('marker', { id: 'arrow-active', markerWidth: '10', markerHeight: '10', refX: '9', refY: '3', orient: 'auto', markerUnits: 'strokeWidth' },
+                                    h('polygon', { points: '0 0, 10 3, 0 6', fill: '#10b981' })
+                                )
+                            ),
+                            h('rect', { width: '100%', height: '100%', fill: 'url(#grid)' }),
+                            
+                            // FIXED: Connection lines with proper animation
+                            ...connections.map((conn, idx) => {
+                                const from = nodes.find(n => n.id === conn.from);
+                                const to = nodes.find(n => n.id === conn.to);
+                                if (!from || !to) return null;
+                                
+                                // Calculate connection points
+                                const fromX = from.position.x + 240; // Right side of from node
+                                const fromY = from.position.y + 40;  // Middle height of from node
+                                const toX = to.position.x;          // Left side of to node
+                                const toY = to.position.y + 40;     // Middle height of to node
+                                
+                                // Create curved path
+                                const controlPoint1X = fromX + (toX - fromX) * 0.3;
+                                const controlPoint2X = fromX + (toX - fromX) * 0.7;
+                                
+                                const pathData = `M ${fromX} ${fromY} C ${controlPoint1X} ${fromY}, ${controlPoint2X} ${toY}, ${toX} ${toY}`;
+                                
+                                const isActive = executingNodeId === conn.from;
+                                const isFlowing = executingNodeId === conn.from || 
+                                                connections.some(c => c.from === executingNodeId && c.to === conn.from);
+                                
+                                return h('path', {
+                                    key: idx,
+                                    d: pathData,
+                                    stroke: isActive ? '#10b981' : '#3b82f6',
+                                    strokeWidth: '3',
+                                    fill: 'none',
+                                    markerEnd: isActive ? 'url(#arrow-active)' : 'url(#arrow)',
+                                    className: `${isActive ? 'flowing-connection' : ''} transition-all duration-300`,
+                                    opacity: '0.8'
+                                });
+                            })
+                        ),
+
+                        // Nodes
+                        ...nodes.map(node => 
+                            NodeComponent({ 
+                                key: node.id,
+                                node, 
+                                isSelected: selectedNodeId === node.id,
+                                isExecuting: executingNodeId === node.id,
+                                onSelect: (e) => {
+                                    e.stopPropagation();
+                                    setSelectedNodeId(node.id);
+                                },
+                                onDelete: () => deleteNode(node.id),
+                                onConnect: () => startConnection(node.id),
+                                onMove: (newPos) => {
+                                    setNodes(nodes.map(n => 
+                                        n.id === node.id ? { ...n, position: newPos } : n
+                                    ));
+                                }
+                            })
+                        ),
+
+                        // Empty state
+                        nodes.length === 0 && h('div', { 
+                            className: 'absolute inset-0 flex items-center justify-center pointer-events-none' 
+                        },
+                            h('div', { className: 'text-center' },
+                                h('div', { className: 'text-6xl mb-4 opacity-20' }, '⚡'),
+                                h('h3', { className: 'text-xl font-semibold text-gray-400' }, 'Canvas is Empty'),
+                                h('p', { className: 'text-sm text-gray-400' }, 'Click nodes in the left panel to start building')
+                            )
+                        ),
+
+                        // Execution Log
+                        executionLog.length > 0 && h('div', { 
+                            className: 'absolute bottom-4 left-4 bg-white rounded-xl shadow-2xl p-4 max-w-md max-h-80 overflow-y-auto border' 
+                        },
+                            h('div', { className: 'flex items-center justify-between mb-3 pb-2 border-b' },
+                                h('h3', { className: 'font-semibold flex items-center gap-2' },
+                                    h('span', null, isExecuting ? '⚡' : '📋'),
+                                    'Execution Log'
+                                ),
+                                h('button', {
+                                    onClick: () => setExecutionLog([]),
+                                    className: 'text-gray-400 hover:text-gray-600'
+                                }, '✕')
+                            ),
+                            ...executionLog.map((log, idx) =>
+                                h('div', { 
+                                    key: idx, 
+                                    className: 'text-sm p-2 rounded hover:bg-gray-50 mb-1 font-mono' 
+                                }, log)
+                            )
+                        ),
+
+                        // Connecting indicator
+                        connectingFrom && h('div', {
+                            className: 'absolute top-4 left-1/2 transform -translate-x-1/2 bg-blue-500 text-white px-4 py-2 rounded-lg shadow-lg'
+                        }, '🔗 Click another node to connect'),
+
+                        // Toast notifications
+                        ...toasts.map(toast =>
+                            h('div', {
+                                key: toast.id,
+                                className: `toast px-4 py-2 rounded-lg shadow-lg text-white ${
+                                    toast.type === 'success' ? 'bg-green-500' :
+                                    toast.type === 'error' ? 'bg-red-500' :
+                                    toast.type === 'warning' ? 'bg-yellow-500' :
+                                    'bg-blue-500'
+                                }`
+                            }, toast.message)
+                        )
+                    ),
+
+                    // Config Panel
+                    h('div', { className: 'w-80 bg-white border-l overflow-y-auto' },
+                        h('div', { className: 'p-4 border-b bg-gray-50' },
+                            h('h2', { className: 'font-semibold' }, 'Configuration')
+                        ),
+                        selectedNode ? ConfigPanel({ 
+                            node: selectedNode, 
+                            onChange: (field, value) => {
+                                setNodes(nodes.map(n => 
+                                    n.id === selectedNode.id ? { ...n, [field]: value } : n
+                                ));
+                            }
+                        }) : h('div', { className: 'p-6 text-center text-gray-500 text-sm' },
+                            h('div', { className: 'text-4xl mb-2' }, '⚙️'),
+                            'Select a node to configure'
+                        )
+                    )
+                )
+            );
+        }
+
+        // Node Component
+        function NodeComponent({ node, isSelected, isExecuting, onSelect, onDelete, onConnect, onMove }) {
+            const isDragging = useRef(false);
+            const dragStart = useRef({ x: 0, y: 0 });
+
+            function handleMouseDown(e) {
+                isDragging.current = true;
+                dragStart.current = {
+                    x: e.clientX - node.position.x,
+                    y: e.clientY - node.position.y
+                };
+                onSelect(e);
+
+                function handleMouseMove(moveEvent) {
+                    if (isDragging.current) {
+                        onMove({
+                            x: moveEvent.clientX - dragStart.current.x,
+                            y: moveEvent.clientY - dragStart.current.y
+                        });
+                    }
+                }
+
+                function handleMouseUp() {
+                    isDragging.current = false;
+                    document.removeEventListener('mousemove', handleMouseMove);
+                    document.removeEventListener('mouseup', handleMouseUp);
+                }
+
+                document.addEventListener('mousemove', handleMouseMove);
+                document.addEventListener('mouseup', handleMouseUp);
+            }
+
+            return h('div', {
+                className: `absolute cursor-move select-none z-10 ${isSelected ? 'ring-2 ring-blue-500' : ''}`,
+                style: { left: node.position.x + 'px', top: node.position.y + 'px', width: '240px' },
+                onMouseDown: handleMouseDown
+            },
+                h('div', { 
+                    className: `bg-white border-2 rounded-lg shadow-lg ${isExecuting ? 'executing border-blue-500' : 'border-gray-300'}`
+                },
+                    h('div', { className: `${node.color} text-white px-3 py-2 rounded-t-md flex items-center justify-between` },
+                        h('div', { className: 'flex items-center gap-2' },
+                            h('span', null, node.icon),
+                            h('span', { className: 'font-semibold text-sm' }, node.label)
+                        ),
+                        h('div', { className: 'flex items-center gap-1' },
+                            h('button', {
+                                onClick: (e) => {
+                                    e.stopPropagation();
+                                    onConnect();
+                                },
+                                className: 'hover:bg-white/20 rounded p-1 text-xs'
+                            }, '🔗'),
+                            h('button', {
+                                onClick: (e) => {
+                                    e.stopPropagation();
+                                    onDelete();
+                                },
+                                className: 'hover:bg-white/20 rounded p-1'
+                            }, '✕')
+                        )
+                    ),
+                    h('div', { className: 'p-3' },
+                        h('div', { className: 'text-xs text-gray-600 mb-2' },
+                            `ID: ${node.id.substring(0, 15)}...`
+                        ),
+                        node.type === 'llm' && h('div', { className: 'text-xs space-y-1' },
+                            h('div', null, `Provider: ${node.provider || 'Auto'}`),
+                            node.userPrompt && h('div', { className: 'text-gray-500 italic mt-1' }, `"${node.userPrompt.substring(0, 40)}..."`)
+                        ),
+                        node.output && h('div', { className: 'mt-2 p-2 bg-green-50 rounded text-xs border border-green-200' },
+                            h('div', { className: 'font-semibold text-gray-700 mb-1' }, '✅ Output:'),
+                            h('div', { className: 'text-gray-600' }, node.output.substring(0, 80) + '...')
+                        ),
+                        node.chainOfThought && node.chainOfThought.length > 0 && h('div', { className: 'mt-2 p-2 bg-blue-50 rounded text-xs max-h-32 overflow-y-auto' },
+                            h('div', { className: 'font-semibold text-blue-700 mb-1' }, '💭 Reasoning:'),
+                            ...node.chainOfThought.slice(0, 3).map((thought, idx) =>
+                                h('div', { key: idx, className: 'text-blue-600 mt-1' }, `• ${thought}`)
+                            )
+                        )
+                    ),
+                    
+                    // Connection points
+                    h('div', { 
+                        className: 'absolute -left-2 top-1/2 transform -translate-y-1/2 w-4 h-4 bg-blue-500 rounded-full border-2 border-white'
+                    }),
+                    h('div', { 
+                        onClick: (e) => {
+                            e.stopPropagation();
+                            onConnect();
+                        },
+                        className: 'absolute -right-2 top-1/2 transform -translate-y-1/2 w-4 h-4 bg-green-500 rounded-full border-2 border-white cursor-pointer hover:scale-125 transition-transform'
+                    })
+                )
+            );
+        }
+
+        // Config Panel Component
+        function ConfigPanel({ node, onChange }) {
+            return h('div', { className: 'p-4 space-y-4' },
+                h('div', null,
+                    h('h3', { className: 'font-semibold text-lg mb-2' }, node.label),
+                    h('p', { className: 'text-xs text-gray-500' }, `ID: ${node.id}`)
+                ),
+
+                node.type === 'llm' && h('div', { className: 'space-y-3' },
+                    h('div', null,
+                        h('label', { className: 'block text-sm font-medium mb-1' }, 'Provider'),
+                        h('select', {
+                            value: node.provider || 'auto',
+                            onChange: (e) => onChange('provider', e.target.value),
+                            className: 'w-full border rounded-lg p-2 text-sm'
+                        },
+                            h('option', { value: 'auto' }, '🤖 Auto-select'),
+                            h('option', { value: 'openai' }, 'OpenAI'),
+                            h('option', { value: 'anthropic' }, 'Anthropic'),
+                            h('option', { value: 'ollama' }, 'Ollama (Local)'),
+                            h('option', { value: 'groq' }, 'Groq')
+                        )
+                    ),
+                    h('div', null,
+                        h('label', { className: 'block text-sm font-medium mb-1' }, 'User Prompt'),
+                        h('textarea', {
+                            value: node.userPrompt || '',
+                            onInput: (e) => onChange('userPrompt', e.target.value),
+                            placeholder: 'Enter your prompt...',
+                            className: 'w-full border rounded-lg p-2 text-sm',
+                            rows: '4'
+                        })
+                    )
+                ),
+
+                node.type === 'email' && h('div', { className: 'space-y-3' },
+                    h('div', null,
+                        h('label', { className: 'block text-sm font-medium mb-1' }, 'To Email'),
+                        h('input', {
+                            type: 'email',
+                            value: node.to || '',
+                            onInput: (e) => onChange('to', e.target.value),
+                            placeholder: 'recipient@example.com',
+                            className: 'w-full border rounded-lg p-2 text-sm'
+                        })
+                    ),
+                    h('div', null,
+                        h('label', { className: 'block text-sm font-medium mb-1' }, 'Subject'),
+                        h('input', {
+                            type: 'text',
+                            value: node.subject || '',
+                            onInput: (e) => onChange('subject', e.target.value),
+                            placeholder: 'Email subject',
+                            className: 'w-full border rounded-lg p-2 text-sm'
+                        })
+                    )
+                ),
+
+                node.type === 'manual' && h('div', { className: 'space-y-3' },
+                    h('div', null,
+                        h('label', { className: 'block text-sm font-medium mb-1' }, 'Input Data'),
+                        h('textarea', {
+                            value: node.userPrompt || '',
+                            onInput: (e) => onChange('userPrompt', e.target.value),
+                            placeholder: 'Enter manual input data...',
+                            className: 'w-full border rounded-lg p-2 text-sm',
+                            rows: '4'
+                        })
+                    )
+                ),
+
+                (node.type === 'document' || node.type === 'database' || node.type === 'rag') && h('div', { className: 'space-y-3' },
+                    h('div', { className: 'p-3 bg-gray-50 rounded-lg text-sm' },
+                        h('p', { className: 'text-gray-700 mb-2' },
+                            node.type === 'document' ? '📄 Loads documents from file system or URL' :
+                            node.type === 'database' ? '🗄️ Stores/retrieves data from vector database' :
+                            '🔍 Performs semantic search on ingested documents'
+                        ),
+                        h('div', { className: 'text-xs text-gray-500 space-y-1' },
+                            node.type === 'document' && h('div', null, '• Supports PDF, TXT, DOCX, MD'),
+                            node.type === 'database' && h('div', null, '• Automatic embeddings generation'),
+                            node.type === 'rag' && h('div', null, '• Returns top-k relevant chunks'),
+                            h('div', null, '• Configure in production environment')
+                        )
+                    )
+                ),
+
+                h('div', { className: 'pt-4 border-t mt-4' },
+                    h('div', { className: 'text-xs text-gray-600 space-y-1' },
+                        h('div', null, `Status: ${node.output ? 'Executed ✅' : 'Ready ⏸️'}`)
+                    )
+                )
+            );
+        }
+
+        // Initialize app
+        render();
+    </script>
+</body>
+</html>
